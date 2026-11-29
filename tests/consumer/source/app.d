@@ -30,7 +30,9 @@ private void testInitialStep()
 {
     auto opt = Optimizer(Algorithm.lnNelderMead, 2);
     assert(opt.dimension == 2 && opt.algorithmName.length > 0);
+    int observed = -1;
     opt.setMinObjective((x, grad) {
+        observed = opt.evaluations;
         const a = x[0] - 0.5;
         const b = (x[1] - 100) / 100;
         return a * a + b * b;
@@ -40,13 +42,47 @@ private void testInitialStep()
     opt.setXTolRel(1e-12);
     opt.setXTolAbs([1e-8, 1e-6]);
     opt.setMaxEvaluations(500);
+    assert(opt.xTolRel == 1e-12 && opt.maxEvaluations == 500);
+    double[2] settings;
+    opt.getXWeights(settings[]);
+    assert(settings == [1.0, 0.01]);
+    opt.getXTolAbs(settings[]);
+    assert(settings == [1e-8, 1e-6]);
+    assertThrown(opt.getXWeights(settings[0 .. 1]));
+    assertThrown(opt.getXTolAbs(settings[0 .. 1]));
     double[2] point = [0, 0];
     double[2] steps;
     opt.getInitialStep(point[], steps[]);
     assert(steps == [0.1, 20.0]);
+    assert(opt.evaluations == 0);
     auto result = opt.optimizeInPlace(point[]);
+    assert(observed > 0 && observed <= result.evaluations);
+    assert(opt.evaluations == result.evaluations);
     assert(abs(point[0] - 0.5) < 1e-6 && abs(point[1] - 100) < 1e-4);
     assert(result.value < 1e-10);
+}
+
+private void testEvaluationsWithFixedCoordinate()
+{
+    auto opt = Optimizer(Algorithm.lnNelderMead, 2);
+    opt.setLowerBounds([1.0, -2.0]);
+    opt.setUpperBounds([1.0, 2.0]);
+    int calls;
+    opt.setMinObjective((x, grad) {
+        ++calls;
+        return x[1] * x[1];
+    });
+
+    foreach (limit; [8, 16])
+    {
+        calls = 0;
+        opt.setMaxEvaluations(limit);
+        double[2] point = [1, 1];
+        auto result = opt.optimizeInPlace(point[]);
+        assert(result.termination == Termination.maxEvaluationsReached);
+        assert(calls == limit && result.evaluations == calls);
+        assert(opt.evaluations == result.evaluations);
+    }
 }
 
 private void testBounds()
@@ -102,6 +138,7 @@ private void testMaxObjective()
     assert(abs(point[0] - center) < 1e-6 && abs(result.value - 7) < 1e-9);
 
     opt.setStopValue(6);
+    assert(opt.stopValue == 6);
     point[0] = 0;
     result = opt.optimizeInPlace(point[]);
     assert(result.termination == Termination.stopValueReached && result.value >= 6);
@@ -385,6 +422,7 @@ void main()
     testVectorInequality();
     testBounds();
     testInitialStep();
+    testEvaluationsWithFixedCoordinate();
     testMmaTutorial();
     testEquality();
     testConstraintException();
