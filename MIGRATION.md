@@ -77,8 +77,21 @@ Use `result.termination` to distinguish convergence, a limit, roundoff, and a fo
 
 ## Ownership and lower-level features
 
-`Optimizer` is move-only and releases its native handle at destruction. Pass it by `ref` to helpers that configure it. Use `std.algorithm.mutation.move` to transfer ownership. On the development branch, use `opt.clone()` in place of `Opt.copy()` to create an independently configurable solver. With nloptd 0.4.0, construct two optimizers and apply the shared configuration to each.
+In nloptd 0.2.1, `Opt.copy()` asked NLopt to create a second optimizer with the same configuration. In 0.3.0 and 0.4.0, the replacement `Optimizer` type had no equivalent method. To configure two optimizers in those releases, construct each one and apply the same settings to both.
 
-If your code used a getter to read back a setting, keep that value alongside the optimizer. For example, save the evaluation limit you pass to `opt.setMaxEvaluations(limit)` and use `limit` when reporting the configuration.
+Starting with nloptd 0.5.0, use `Optimizer.clone()` to duplicate a configured optimizer. Each optimizer owns its native handle and releases it at destruction. Changing the clone's bounds or replacing its objective leaves the original configuration intact. If the objective is a D delegate, both optimizers initially call the same delegate and see the same captured variables.
+
+```d
+import std.algorithm.mutation : move;
+
+// auto other = opt;        // An Optimizer cannot be copied implicitly.
+auto trial = opt.clone();   // Both trial and opt remain usable.
+trial.setMaxEvaluations(50);
+auto owner = move(opt);     // owner takes over the original solver; opt is inactive.
+```
+
+Pass `opt` by `ref` to a helper that configures the existing optimizer.
+
+Starting with nloptd 0.5.0, read the configured evaluation limit with `opt.maxEvaluations` between solves. With 0.4.0, keep the value you pass to `opt.setMaxEvaluations(limit)` if you need to report it later. See the [D reference](docs/reference.md#stopping-criteria) for other settings you can inspect.
 
 If you already manage a native `nlopt_opt` or need to register a preconditioned callback, use `nloptd.raw` to call the C API on your own handle. An `Optimizer` owns its handle privately. When you create a handle with `nlopt_create`, keep its callback data alive while registered and release the handle with `nlopt_destroy` when finished.
