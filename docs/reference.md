@@ -27,7 +27,9 @@ To select an algorithm from a configuration file, pass its case-sensitive native
 
 Read `opt.dimension` for the number of variables, `opt.algorithm` for the native identifier, and `opt.algorithmName` for NLopt's human-readable description. All three properties are available on a const optimizer.
 
-Use `auto copy = opt.clone();` between solves to start from the same configuration. The clone owns its native optimizer and callback registrations. You can change its bounds, replace its objective, or remove constraints independently, and either optimizer can be destroyed first. Both registrations invoke the same D delegate, so changes to a captured variable remain visible to both. If a delegate explicitly calls `opt.forceStop()`, it still targets `opt`. Register a callback that targets `copy` to stop a cloned solve that way. A thrown callback exception propagates through whichever optimizer is running it.
+Use `auto trial = opt.clone();` between solves when you want to configure a second optimizer and keep using the first. Cloning explicitly copies the native configuration. Ordinary D initialization (`auto trial = opt;`) cannot duplicate an optimizer because it owns a native handle. The clone has its own handle and callback registrations, so you can change its bounds, replace its objective, or remove its constraints independently. Either optimizer can be destroyed first.
+
+Initially, both optimizers invoke the same D delegates, so changes to a captured variable remain visible to both. If a delegate explicitly calls `opt.forceStop()`, it still targets `opt`. Register a callback that targets `trial` to stop a cloned solve that way. A thrown callback exception propagates through whichever optimizer is running it.
 
 Choose an algorithm that supports the derivatives and constraints of your problem. The upstream algorithm guide lists those capabilities for each solver. [NLopt algorithms](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/)
 
