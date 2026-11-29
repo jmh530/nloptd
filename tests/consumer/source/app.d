@@ -20,6 +20,110 @@ private Optimizer quadratic(double center)
     return opt;
 }
 
+private void testClone()
+{
+    auto marker = new Exception("constraint failed");
+    bool fail, stop;
+    double cap = 2;
+    Optimizer copy;
+    {
+        auto source = quadratic(4);
+        source.addInequalityMConstraint((outValues, x, g) {
+            if (fail) throw marker;
+            outValues[0] = x[0] - cap;
+            if (g.length) g[0] = 1;
+        }, [1e-10]);
+        copy = source.clone();
+        source.removeInequalityConstraints();
+        source.setUpperBounds(3);
+        double[1] point = [0];
+        source.optimizeInPlace(point[]);
+        assert(abs(point[0] - 3) < 1e-6);
+    }
+    GC.collect();
+    double[1] point = [0];
+    copy.optimizeInPlace(point[]);
+    assert(abs(point[0] - 2) < 1e-6);
+    fail = true;
+    try { copy.optimizeInPlace(point[]); assert(0); }
+    catch (Exception e) { assert(e is marker); }
+    fail = false;
+    cap = 1;
+    copy.optimizeInPlace(point[]);
+    assert(abs(point[0] - 1) < 1e-6);
+
+    Optimizer fork;
+    copy.setMinObjective((x, g) {
+        if (stop) fork.forceStop(42);
+        if (g.length) g[0] = 2 * x[0];
+        return x[0] * x[0];
+    });
+    fork = copy.clone();
+    stop = true;
+    assert(fork.optimizeInPlace(point[]).termination == Termination.forcedStop);
+    assert(fork.forceStopReason == 42 && copy.forceStopReason == 0);
+    stop = false;
+    copy.optimizeInPlace(point[]);
+    assert(abs(point[0]) < 1e-6);
+}
+
+private void testCloneMixedConstraints()
+{
+    import nloptd.raw : NLOPT_LN_COBYLA;
+
+    auto source = Optimizer(NLOPT_LN_COBYLA, 3);
+    source.setMinObjective((x, g) => 0.0);
+    source.setStopValue(1);
+    source.setMaxEvaluations(1);
+
+    double[7] residuals = [1, 2, 3, 4, 5, 6, 7];
+    source.addInequalityConstraint((x, g) => residuals[0], 1);
+    source.addInequalityMConstraint((y, x, g) { y[] = residuals[1 .. 3]; }, [2.0, 3.0]);
+    source.addInequalityConstraint((x, g) => residuals[3], 4);
+    source.addEqualityMConstraint((y, x, g) { y[] = residuals[4 .. 6]; }, [5.0, 6.0]);
+    source.addEqualityConstraint((x, g) => residuals[6], 7);
+    auto copy = source.clone();
+    source.removeEqualityConstraints();
+    source.removeInequalityConstraints();
+
+    // COBYLA accepts the objective target only at a feasible point. Start at
+    // each tolerance, then exceed just one at a time with a one-evaluation budget.
+    double[3] point = 0;
+    assert(copy.optimizeInPlace(point[]).termination == Termination.stopValueReached);
+    foreach (ref value; residuals)
+    {
+        ++value;
+        assert(copy.optimizeInPlace(point[]).termination == Termination.maxEvaluationsReached);
+        --value;
+    }
+}
+
+private void testCloneSettings()
+{
+    import c = nloptd.raw;
+    auto source = Optimizer(Algorithm.ldMMA, 2);
+    source.setInitialStep([0.25, 0.5]);
+    static if (__traits(hasMember, c, "nlopt_set_param"))
+        source.setParam("inner_maxeval", 12);
+    auto copy = source.clone();
+    double[2] point = 0, steps;
+    copy.getInitialStep(point[], steps[]);
+    assert(steps == [0.25, 0.5]);
+    copy.setInitialStep(2);
+    copy.getInitialStep(point[], steps[]);
+    assert(steps == [2, 2]);
+    source.getInitialStep(point[], steps[]);
+    assert(steps == [0.25, 0.5]);
+    static if (__traits(hasMember, c, "nlopt_set_param"))
+    {
+        assert(copy.getParam("inner_maxeval", 0) == 12);
+        copy.setParam("inner_maxeval", 24);
+        copy.setParam("verbosity", 1);
+        assert(copy.getParam("inner_maxeval", 0) == 24);
+        assert(source.getParam("inner_maxeval", 0) == 12 && !source.hasParam("verbosity"));
+    }
+}
+
 private double sphere(scope const(double)[] x, scope double[] gradient)
 {
     assert(gradient.length == 0);
@@ -354,6 +458,12 @@ private void testLocalOptimizer()
     auto result = opt.optimizeInPlace(point[]);
     assert(abs(point[0] - 1) < 1e-6 && abs(result.value - 1) < 1e-6);
 
+    auto copy = opt.clone();
+    opt.removeEqualityConstraints();
+    point[0] = 2;
+    result = copy.optimizeInPlace(point[]);
+    assert(abs(point[0] - 1) < 1e-6 && abs(result.value - 1) < 1e-6);
+
     incomplete.setMinObjective((x, grad) {
         if (grad.length) grad[0] = 2 * x[0];
         return x[0] * x[0];
@@ -411,6 +521,9 @@ private void testRemoveConstraints()
 
 void main()
 {
+    testClone();
+    testCloneMixedConstraints();
+    testCloneSettings();
     testMaxObjective();
     testLocalOptimizer();
     testDualSolverReplacement();

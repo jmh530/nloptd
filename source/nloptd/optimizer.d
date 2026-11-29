@@ -75,16 +75,15 @@ private struct NativeOwner
     c.nlopt_opt handle;
     shared uint references;
 
-    static NativeOwner* create(c.nlopt_algorithm algorithm, uint dimension)
+    static NativeOwner* adopt(c.nlopt_opt handle)
     {
         import core.exception : onOutOfMemoryError;
-        import core.stdc.stdlib : free, malloc;
+        import core.stdc.stdlib : malloc;
 
+        scope(failure) c.nlopt_destroy(handle);
         auto owner = cast(NativeOwner*) malloc(NativeOwner.sizeof);
         if (!owner) onOutOfMemoryError();
-        scope(failure) free(owner);
-        owner.handle = c.nlopt_create(algorithm, dimension);
-        enforce(owner.handle, "nlopt_create failed");
+        owner.handle = handle;
         owner.references = 1;
         return owner;
     }
@@ -117,6 +116,28 @@ private struct Callback(F)
 
 private alias ScalarCallback = Callback!Objective;
 private alias VectorCallback = Callback!VectorConstraint;
+
+// Prepare stable D records before replacing the native copy's borrowed pointers.
+private Callback!F* copyConstraints(F)(Callback!F* node, State* state, ref void*[void*] replacements)
+{
+    Callback!F* head;
+    for (; node; node = node.nextConstraint)
+    {
+        auto copy = new Callback!F(state, node.callable, head);
+        replacements[node] = copy;
+        head = copy;
+    }
+    return head;
+}
+
+private extern(C) void* replaceCallback(void* original, void* context) nothrow
+{
+    auto replacements = cast(void*[void*]*) context;
+    if (!original) return null;
+    auto replacement = original in *replacements;
+    assert(replacement);
+    return *replacement;
+}
 
 // NLopt 2.11.0's MMA and CCSAQ workspaces contain 6*n + m*(2*n + 7)
 // doubles. The element count is computed in unsigned C arithmetic.
@@ -466,13 +487,77 @@ struct Optimizer
         state.dimension = dimension;
         state.solver = SolverConfig(algorithm);
         state.solver.checkWorkspace(dimension, state.sizes);
-        owner = NativeOwner.create(algorithm, dimension);
-        state.handle = owner.handle;
+        state.handle = c.nlopt_create(algorithm, dimension);
+        enforce(state.handle, "nlopt_create failed");
+        owner = NativeOwner.adopt(state.handle);
     }
 
     ~this()
     {
         if (owner) owner.release();
+    }
+
+    /** Copy an idle optimizer and its registered callbacks.
+        Captured D variables retain their identity. A delegate that names the
+        source optimizer continues to refer to the source.
+        NLopt 2.11.0 can terminate the process on allocation failure inside
+        nlopt_copy, before the wrapper receives a failure result.
+        Returns: An independently owned optimizer with the copied configuration.
+        Throws: Exception for an inactive optimizer or an active solve.
+            NloptException with NLOPT_OUT_OF_MEMORY if nlopt_copy returns null.
+    */
+    Optimizer clone()
+    {
+        auto source = idle();
+        auto target = new State;
+        target.dimension = source.dimension;
+        target.solver = source.solver;
+        target.sizes = source.sizes;
+        void*[void*] replacements;
+        if (source.objective.callable !is null)
+        {
+            target.objective = ScalarCallback(target, source.objective.callable);
+            replacements[&source.objective] = &target.objective;
+        }
+        target.inequalities.scalar = copyConstraints(source.inequalities.scalar, target, replacements);
+        target.inequalities.vector = copyConstraints(source.inequalities.vector, target, replacements);
+        target.equalities.scalar = copyConstraints(source.equalities.scalar, target, replacements);
+        target.equalities.vector = copyConstraints(source.equalities.vector, target, replacements);
+
+        target.handle = c.nlopt_copy(source.handle);
+        if (!target.handle)
+            throw new NloptException(c.NLOPT_OUT_OF_MEMORY, "nlopt_copy failed");
+        Optimizer result;
+        result.owner = NativeOwner.adopt(target.handle);
+        result.state = target;
+        c.nlopt_munge_data(target.handle, &replaceCallback, &replacements);
+        return result;
+    }
+
+    ///
+    unittest
+    {
+        auto source = Optimizer(Algorithm.lnNelderMead, 1);
+        source.setMaxEvaluations(20);
+        auto copy = source.clone();
+        copy.setMaxEvaluations(40);
+        assert(source.maxEvaluations == 20 && copy.maxEvaluations == 40);
+    }
+
+    unittest
+    {
+        import std.exception : assertThrown;
+        Optimizer inactive;
+        assertThrown(inactive.clone());
+        auto source = Optimizer(Algorithm.ldSLSQP, 1);
+        source.setMinObjective((x, g) {
+            assertThrown(source.clone());
+            if (g.length) g[0] = 2 * x[0];
+            source.forceStop();
+            return x[0] * x[0];
+        });
+        double[1] point = [1];
+        assert(source.optimizeInPlace(point[]).termination == Termination.forcedStop);
     }
 
     unittest
