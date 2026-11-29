@@ -417,6 +417,42 @@ struct Optimizer
         this(cast(c.nlopt_algorithm) algorithm, dimension);
     }
 
+    static if (__traits(hasMember, c, "nlopt_algorithm_from_string"))
+    {
+        /** Create an optimizer using NLopt's algorithm lookup.
+            Params:
+                name = Case-sensitive native algorithm name, such as "LN_NELDERMEAD".
+                dimension = Positive number of coordinates.
+            Throws: Exception for an unknown name, embedded NUL, invalid dimension
+                or failed native creation.
+        */
+        this(string name, uint dimension)
+        {
+            import std.algorithm.searching : canFind;
+            import std.string : toStringz;
+            enforce(!name.canFind('\0'), "Algorithm name contains a NUL byte");
+            auto algorithm = c.nlopt_algorithm_from_string(name.toStringz);
+            enforce(cast(int) algorithm >= 0, "Unknown NLopt algorithm: " ~ name);
+            this(algorithm, dimension);
+        }
+
+        ///
+        unittest
+        {
+            auto opt = Optimizer("LN_NELDERMEAD", 2);
+            assert(opt.algorithm == c.NLOPT_LN_NELDERMEAD && opt.dimension == 2);
+        }
+
+        unittest
+        {
+            import std.exception : assertThrown;
+            assertThrown(Optimizer("", 1));
+            assertThrown(Optimizer("ln_neldermead", 1));
+            assertThrown(Optimizer("LN_NELDERMEAD\0suffix", 1));
+            assertThrown(Optimizer("LN_NELDERMEAD", 0));
+        }
+    }
+
     /** Create an optimizer from an algorithm identifier in nloptd.raw.
         Params:
             algorithm = Upstream algorithm identifier.
