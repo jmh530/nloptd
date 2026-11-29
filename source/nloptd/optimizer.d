@@ -35,7 +35,7 @@ struct OptimizationResult
     double value;
     /// Native stopping reason.
     Termination termination;
-    /// Objective evaluations in this run.
+    /// NLopt's evaluation count when this solve returned. Later solves do not change this value.
     int evaluations;
 }
 
@@ -517,11 +517,17 @@ struct Optimizer
         assertThrown(original.algorithmName);
     }
 
-    private State* idle()
+    private inout(State)* idle() inout
     {
         enforce(state && state.handle, "Optimizer has no native handle");
         enforce(!state.running, "Optimizer is already running");
         return state;
+    }
+
+    // The C scalar getters take a mutable pointer typedef but only read the settings.
+    private c.nlopt_opt settingsHandle() const
+    {
+        return cast(c.nlopt_opt) idle().handle;
     }
 
     static if (__traits(hasMember, c, "nlopt_set_param"))
@@ -621,6 +627,49 @@ struct Optimizer
         {
             enforce(state, "Optimizer has no native handle");
             return c.nlopt_has_param(cast(c.nlopt_opt) state.handle, parameterName(name)) != 0;
+        }
+
+        /** Count the explicitly set named parameters.
+            Returns: The number of names as a uint, initially zero.
+            Throws: Exception for an inactive optimizer.
+        */
+        @property uint paramCount() const
+        {
+            enforce(state, "Optimizer has no native handle");
+            return c.nlopt_num_params(cast(c.nlopt_opt) state.handle);
+        }
+
+        /** Look up an explicitly set parameter name by index.
+            Params:
+                index = Zero-based index less than $(D paramCount).
+            Returns: A D-owned copy of the name in NLopt's enumeration order.
+            Throws: Exception for an inactive optimizer or an out-of-range index.
+        */
+        string paramName(uint index) const
+        {
+            enforce(index < paramCount, "Parameter index out of range");
+            return c.nlopt_nth_param(cast(c.nlopt_opt) state.handle, index).fromStringz.idup;
+        }
+
+        ///
+        unittest
+        {
+            import std.exception : assertThrown;
+            string name;
+            {
+                auto opt = Optimizer(Algorithm.ldMMA, 1);
+                assert(opt.paramCount == 0);
+                opt.setParam("inner_maxeval", 12);
+                opt.setParam("inner_maxeval", 18);
+                assert(opt.paramCount == 1);
+                name = opt.paramName(0);
+                assert(opt.getParam(name, 0) == 18);
+                opt.setParam("verbosity", 0);
+                assert(opt.paramCount == 2);
+                assert(opt.paramName(0) != opt.paramName(1));
+                assertThrown(opt.paramName(opt.paramCount));
+            }
+            assert(name == "inner_maxeval");
         }
 
         unittest
@@ -939,6 +988,15 @@ struct Optimizer
         s.check(c.nlopt_set_population(s.handle, size));
     }
 
+    /** Inspect the value configured by $(D setPopulation) between solves.
+        Returns: The requested population size, or zero for the algorithm default.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property uint population() const
+    {
+        return c.nlopt_get_population(settingsHandle());
+    }
+
     unittest
     {
         import std.exception : assertThrown;
@@ -946,9 +1004,9 @@ struct Optimizer
         opt.setPopulation(40);
         assertThrown(opt.setPopulation(2));
         assertThrown(opt.setPopulation(uint.max));
-        assert(c.nlopt_get_population(opt.state.handle) == 40);
+        assert(opt.population == 40);
         opt.setPopulation(0);
-        assert(c.nlopt_get_population(opt.state.handle) == 0);
+        assert(opt.population == 0);
     }
 
     unittest
@@ -963,7 +1021,7 @@ struct Optimizer
             auto opt = Optimizer(algorithm, n);
             opt.setPopulation(last);
             assertThrown(opt.setPopulation(last + 1));
-            assert(c.nlopt_get_population(opt.state.handle) == last);
+            assert(opt.population == last);
         }
         checkBoundary(c.NLOPT_GN_CRS2_LM,
                 cast(uint)min(int.max / (n + 1), maxDoubles / (n + 1) - 1));
@@ -978,7 +1036,7 @@ struct Optimizer
         auto esch = Optimizer(c.NLOPT_GN_ESCH, eschDimension);
         esch.setPopulation(lastParents);
         assertThrown(esch.setPopulation(lastParents + 1));
-        assert(c.nlopt_get_population(esch.state.handle) == lastParents);
+        assert(esch.population == lastParents);
     }
 
     /** Set the history length for limited-memory quasi-Newton algorithms.
@@ -996,15 +1054,24 @@ struct Optimizer
         s.check(c.nlopt_set_vector_storage(s.handle, count));
     }
 
+    /** Inspect the value configured by $(D setVectorStorage) between solves.
+        Returns: The requested number of stored vectors, or zero for the algorithm default.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property uint vectorStorage() const
+    {
+        return c.nlopt_get_vector_storage(settingsHandle());
+    }
+
     unittest
     {
         import std.exception : assertThrown;
         auto opt = Optimizer(Algorithm.ldLBFGS, 2);
         opt.setVectorStorage(5);
         assertThrown(opt.setVectorStorage(uint.max));
-        assert(c.nlopt_get_vector_storage(opt.state.handle) == 5);
+        assert(opt.vectorStorage == 5);
         opt.setVectorStorage(0);
-        assert(c.nlopt_get_vector_storage(opt.state.handle) == 0);
+        assert(opt.vectorStorage == 0);
     }
 
     unittest
@@ -1018,7 +1085,7 @@ struct Optimizer
             auto opt = Optimizer(algorithm, n);
             opt.setVectorStorage(last);
             assertThrown(opt.setVectorStorage(last + 1));
-            assert(c.nlopt_get_vector_storage(opt.state.handle) == last);
+            assert(opt.vectorStorage == last);
         }
         checkBoundary(c.NLOPT_LD_LBFGS, cast(uint)((limit - 4 * n) / (2 * n + 2)));
         foreach (algorithm; [c.NLOPT_LD_VAR1, c.NLOPT_LD_VAR2])
@@ -1285,6 +1352,15 @@ struct Optimizer
         s.check(c.nlopt_set_stopval(s.handle, value));
     }
 
+    /** Inspect the value configured by $(D setStopValue) between solves.
+        Returns: The configured threshold in objective units.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property double stopValue() const
+    {
+        return c.nlopt_get_stopval(settingsHandle());
+    }
+
     /** Set the relative tolerance on changes in the objective value.
         Params:
             tolerance = Fractional change in the objective value. Nonpositive values disable this criterion.
@@ -1294,6 +1370,15 @@ struct Optimizer
     {
         auto s = idle();
         s.check(c.nlopt_set_ftol_rel(s.handle, tolerance));
+    }
+
+    /** Inspect the value configured by $(D setFTolRel) between solves.
+        Returns: The relative objective tolerance. Nonpositive values disable the criterion.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property double fTolRel() const
+    {
+        return c.nlopt_get_ftol_rel(settingsHandle());
     }
 
     /** Set the absolute tolerance on changes in the objective value.
@@ -1307,14 +1392,23 @@ struct Optimizer
         s.check(c.nlopt_set_ftol_abs(s.handle, tolerance));
     }
 
+    /** Inspect the value configured by $(D setFTolAbs) between solves.
+        Returns: The absolute tolerance in objective units. Nonpositive values disable the criterion.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property double fTolAbs() const
+    {
+        return c.nlopt_get_ftol_abs(settingsHandle());
+    }
+
     unittest
     {
         // Both criteria report fToleranceReached, but use separate native settings.
         auto opt = Optimizer(Algorithm.lnNelderMead, 1);
         opt.setFTolAbs(0.125);
         opt.setFTolRel(0.25);
-        assert(c.nlopt_get_ftol_abs(opt.state.handle) == 0.125);
-        assert(c.nlopt_get_ftol_rel(opt.state.handle) == 0.25);
+        assert(opt.fTolAbs == 0.125);
+        assert(opt.fTolRel == 0.25);
     }
 
     /** Set the relative tolerance on changes in coordinates.
@@ -1326,6 +1420,15 @@ struct Optimizer
     {
         auto s = idle();
         s.check(c.nlopt_set_xtol_rel(s.handle, tolerance));
+    }
+
+    /** Inspect the value configured by $(D setXTolRel) between solves.
+        Returns: The relative coordinate tolerance. Zero disables the criterion.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property double xTolRel() const
+    {
+        return c.nlopt_get_xtol_rel(settingsHandle());
     }
 
     /** Set a uniform weight for algorithms that use the weighted relative-change test.
@@ -1377,7 +1480,7 @@ struct Optimizer
         auto opt = Optimizer(Algorithm.lnNelderMead, 2);
         double[2] actual;
         opt.setXWeights(2.0);
-        opt.state.check(c.nlopt_get_x_weights(opt.state.handle, actual.ptr));
+        opt.getXWeights(actual[]);
         assert(actual == [2.0, 2.0]);
 
         double[2] weights = [0, 0.5];
@@ -1386,8 +1489,21 @@ struct Optimizer
         assertThrown(opt.setXWeights(weights[0 .. 1]));
         assertThrown(opt.setXWeights([-1.0, 1.0]));
         assertThrown(opt.setXWeights(double.nan));
-        opt.state.check(c.nlopt_get_x_weights(opt.state.handle, actual.ptr));
+        opt.getXWeights(actual[]);
         assert(actual == [0.0, 0.5]);
+    }
+
+    /** Read the coordinate weights between solves.
+        Params:
+            weights = Output buffer of length dimension. Receives one weight per
+                coordinate in order. The default weight is one.
+        Throws: Exception for a dimension mismatch, inactive optimizer, active solve or native failure.
+    */
+    void getXWeights(scope double[] weights)
+    {
+        auto s = idle();
+        enforce(weights.length == s.dimension, "Dimension mismatch");
+        s.check(c.nlopt_get_x_weights(s.handle, weights.ptr));
     }
 
     /** Set the same absolute tolerance on every coordinate.
@@ -1420,15 +1536,38 @@ struct Optimizer
         auto opt = Optimizer(Algorithm.lnNelderMead, 2);
         double[2] actual;
         opt.setXTolAbs(0.5);
-        opt.state.check(c.nlopt_get_xtol_abs(opt.state.handle, actual.ptr));
+        opt.getXTolAbs(actual[]);
         assert(actual == [0.5, 0.5]);
 
         double[2] tolerances = [0.25, 0.125];
         opt.setXTolAbs(tolerances[]);
         tolerances[] = 0;
         assertThrown(opt.setXTolAbs(tolerances[0 .. 1]));
-        opt.state.check(c.nlopt_get_xtol_abs(opt.state.handle, actual.ptr));
+        opt.getXTolAbs(actual[]);
         assert(actual == [0.25, 0.125]);
+    }
+
+    /** Read the absolute coordinate tolerances between solves.
+        Params:
+            tolerances = Output buffer of length dimension. Receives one tolerance
+                per coordinate in order, in coordinate units. Defaults to all zeros.
+        Throws: Exception for a dimension mismatch, inactive optimizer, active solve or native failure.
+    */
+    void getXTolAbs(scope double[] tolerances)
+    {
+        auto s = idle();
+        enforce(tolerances.length == s.dimension, "Dimension mismatch");
+        s.check(c.nlopt_get_xtol_abs(s.handle, tolerances.ptr));
+    }
+
+    unittest
+    {
+        auto opt = Optimizer(Algorithm.ldSLSQP, 2);
+        double[2] values;
+        opt.getXTolAbs(values[]);
+        assert(values == [0, 0]);
+        opt.getXWeights(values[]);
+        assert(values == [1, 1]);
     }
 
     /** Set the evaluation limit.
@@ -1442,6 +1581,15 @@ struct Optimizer
         s.check(c.nlopt_set_maxeval(s.handle, limit));
     }
 
+    /** Inspect the value configured by $(D setMaxEvaluations) between solves.
+        Returns: The requested objective evaluation limit. Nonpositive values disable the limit.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property int maxEvaluations() const
+    {
+        return c.nlopt_get_maxeval(settingsHandle());
+    }
+
     /** Set the approximate time limit for each optimization run.
         Params:
             seconds = Time limit in seconds. Nonpositive values disable the limit.
@@ -1453,13 +1601,59 @@ struct Optimizer
         s.check(c.nlopt_set_maxtime(s.handle, seconds));
     }
 
+    /** Inspect the value configured by $(D setMaxTime) between solves.
+        Returns: The time limit in seconds. Nonpositive values disable the limit.
+        Throws: Exception for an inactive optimizer or active solve.
+    */
+    @property double maxTime() const
+    {
+        return c.nlopt_get_maxtime(settingsHandle());
+    }
+
     unittest
     {
         auto opt = Optimizer(Algorithm.lnNelderMead, 1);
         opt.setMaxTime(0.125);
-        assert(c.nlopt_get_maxtime(opt.state.handle) == 0.125);
+        assert(opt.maxTime == 0.125);
         opt.setMaxTime(0);
-        assert(c.nlopt_get_maxtime(opt.state.handle) == 0);
+        assert(opt.maxTime == 0);
+    }
+
+    /** Inspect the native objective evaluation counter on the solving thread.
+
+        When a coordinate has equal lower and upper bounds, some algorithms
+        solve a smaller problem using an internal optimizer. NLopt copies its
+        count back when the solve finishes. Until then, a callback reading this
+        property can see zero on the first run or the previous run's final count.
+        To count calls to your objective as they happen, increment a captured
+        variable in the objective.
+
+        Returns: NLopt's count as an int, initially zero. After $(D optimizeInPlace)
+            returns, the count matches $(D OptimizationResult.evaluations).
+        Throws: Exception for an inactive optimizer.
+    */
+    @property int evaluations() const
+    {
+        enforce(state, "Optimizer has no native handle");
+        return c.nlopt_get_numevals(cast(c.nlopt_opt) state.handle);
+    }
+
+    unittest
+    {
+        import std.exception : assertThrown;
+        Optimizer inactive;
+        assertThrown(inactive.evaluations);
+        assertThrown(inactive.stopValue);
+
+        auto opt = Optimizer(Algorithm.ldSLSQP, 1);
+        opt.setMinObjective((x, g) {
+            assertThrown(opt.stopValue);
+            if (g.length) g[0] = 2 * x[0];
+            opt.forceStop();
+            return x[0] * x[0];
+        });
+        double[1] point = [1];
+        assert(opt.optimizeInPlace(point[]).termination == Termination.forcedStop);
     }
 
     /** Request termination from a callback on this optimizer's thread.

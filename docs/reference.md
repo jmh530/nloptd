@@ -96,6 +96,8 @@ Between runs, `removeInequalityConstraints()` or `removeEqualityConstraints()` c
 
 ## Stopping criteria
 
+Between solves, read the current settings with `opt.stopValue`, `opt.fTolRel`, `opt.fTolAbs`, `opt.xTolRel`, `opt.maxEvaluations`, and `opt.maxTime`. To inspect settings that vary by coordinate, pass a writable buffer of length `opt.dimension` to `opt.getXTolAbs(buffer)` or `opt.getXWeights(buffer)`. The `population` and `vectorStorage` properties likewise report the configured values. Zero selects the native algorithm default for those two settings.
+
 Enable the tests relevant to the problem. NLopt can return as soon as one enabled criterion is met. A tolerance measures progress between estimates and does not guarantee a given distance from the true optimum.
 
 | Method | When the run can stop |
@@ -121,6 +123,8 @@ In NLopt 2.11.0, algorithms such as Nelder–Mead remove variables whose lower a
 An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. The solve returns with `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
 
 ## Named algorithm parameters
+
+To inspect an optimizer without knowing its parameter names in advance, iterate from zero to `opt.paramCount` (exclusive). Each `opt.paramName(i)` returns a D-owned string you can pass to `opt.getParam(name, fallback)`. The count includes only explicitly set names. As with `setParam`, enumeration requires the named-parameter API in the installed header.
 
 Use `setParam` to set or replace an algorithm-specific numeric setting between solves. For example, MMA accepts `"inner_maxeval"` to limit its inner iterations:
 
@@ -173,6 +177,8 @@ For another run, set the desired initial values in the point before calling `opt
 ### Return values
 
 An `OptimizationResult` describes the individual run. Read `value` (`double`) for the objective at the returned point, `evaluations` (`int`) for the objective evaluation count, and `termination` (`Termination`) to interpret the result.
+
+After `optimizeInPlace` returns, `opt.evaluations` matches `result.evaluations`. Inside a callback, the property reads the counter on the native optimizer. When an algorithm solves a smaller problem internally because some coordinates have equal lower and upper bounds, that counter can stay at zero or at the previous run's count until the solve returns. For an exact count of calls to your objective during a run, increment a captured variable in the objective itself.
 
 | Termination | Meaning |
 | --- | --- |
