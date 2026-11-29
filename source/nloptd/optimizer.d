@@ -947,6 +947,51 @@ struct Optimizer
         s.check(c.nlopt_set_initial_step(s.handle, steps.ptr));
     }
 
+    /** Compute and store NLopt's default initial steps for a specific point.
+        These steps replace any previously configured steps and stay in effect
+        for later solves until replaced or cleared with $(D resetInitialStep).
+        Params:
+            point = Starting coordinates, one per dimension. NLopt uses the
+                current bounds to compute the steps during this call.
+        Throws: Exception for a dimension mismatch, inactive owner, active solve
+            or native failure.
+    */
+    void setDefaultInitialStep(scope const(double)[] point)
+    {
+        auto s = idle();
+        enforce(point.length == s.dimension, "Dimension mismatch");
+        s.check(c.nlopt_set_default_initial_step(s.handle, point.ptr));
+    }
+
+    ///
+    unittest
+    {
+        auto opt = Optimizer(Algorithm.lnNelderMead, 2);
+        opt.setLowerBounds(0);
+        opt.setUpperBounds(100);
+        double[2] point = [1, 2], expected, steps;
+        opt.getInitialStep(point[], expected[]);
+        opt.setInitialStep(0.125);
+        opt.setDefaultInitialStep(point[]);
+        point[] = [20, 30];
+        opt.getInitialStep(point[], steps[]);
+        assert(steps == expected);
+        opt.resetInitialStep();
+        opt.getInitialStep(point[], steps[]);
+        assert(steps != expected);
+    }
+
+    unittest
+    {
+        import std.exception : assertThrown;
+        auto opt = Optimizer(Algorithm.lnNelderMead, 2);
+        opt.setInitialStep(0.25);
+        assertThrown(opt.setDefaultInitialStep([1.0]));
+        double[2] steps;
+        opt.getInitialStep([1.0, 2.0], steps[]);
+        assert(steps == [0.25, 0.25]);
+    }
+
     /** Restore automatic initial steps based on the starting point and bounds.
         Throws: Exception for an inactive owner, active solve or native failure.
     */

@@ -212,6 +212,8 @@ Set the objective, bounds, and constraints on the parent. NLopt copies the subsi
 
 ## Initial step size
 
+Use `opt.setDefaultInitialStep(point)` to compute NLopt's suggested steps for a particular starting point and the current bounds. Later solves reuse those steps even if their starting points change. Call `opt.resetInitialStep()` to let each solve select its own steps again.
+
 Derivative-free local algorithms such as Nelder–Mead use initial steps to explore around the starting point. With variables on different scales, use `opt.setInitialStep([0.1, 20.0])` for a two-variable problem. A scalar applies the same step to each variable. Each step is signed and must be nonzero. NLopt copies the values. Call `opt.resetInitialStep()` to resume automatic selection from the starting point and bounds. [Initial step example](optimizer.md#initial-steps-for-derivative-free-optimization)
 
 To inspect the steps before a solve, pass a proposed starting point and an equally sized output buffer to `getInitialStep`. Both lengths must match `opt.dimension`. The query returns explicit steps when configured. In automatic mode, NLopt computes steps from the supplied point and current bounds each time and may allocate temporary native storage.
