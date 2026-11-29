@@ -124,6 +124,8 @@ In NLopt 2.11.0, algorithms such as Nelder–Mead remove variables whose lower a
 
 An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. The solve returns with `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
 
+Use `opt.forceStop(reason)` to distinguish application-defined stop requests. After the solve, read `opt.forceStopReason` on the same optimizer. A reason can be any nonzero integer. The no-argument call uses one, and NLopt resets the flag to zero when the next solve starts.
+
 ## Named algorithm parameters
 
 To inspect an optimizer without knowing its parameter names in advance, iterate from zero to `opt.paramCount` (exclusive). Each `opt.paramName(i)` returns a D-owned string you can pass to `opt.getParam(name, fallback)`. The count includes only explicitly set names. As with `setParam`, enumeration requires the named-parameter API in the installed header.

@@ -1737,13 +1737,37 @@ struct Optimizer
         assert(opt.optimizeInPlace(point[]).termination == Termination.forcedStop);
     }
 
-    /** Request termination from a callback on this optimizer's thread.
+    /** Request termination with the default reason of one from a callback on this optimizer's thread.
         Throws: Exception outside an active solve or on native failure.
     */
     void forceStop()
     {
+        forceStop(1);
+    }
+
+    /** Request termination with an application-defined reason from a callback.
+        Params:
+            reason = Nonzero integer identifying the request. Read it with
+                $(D forceStopReason) before starting the next solve.
+        Throws: Exception for a zero reason, outside an active solve or on native failure.
+    */
+    void forceStop(int reason)
+    {
         enforce(state && state.running, "No active optimization");
-        state.check(c.nlopt_force_stop(state.handle));
+        enforce(reason != 0, "A forced-stop reason must be nonzero");
+        state.check(c.nlopt_set_force_stop(state.handle, reason));
+    }
+
+    /** Read the native stop flag on the optimizer's thread.
+        Returns: Zero before a stop request, or the integer most recently set on
+            the native optimizer. NLopt clears the flag at the start of each solve.
+            A callback exception also requests a stop and propagates to the caller.
+        Throws: Exception for an inactive optimizer.
+    */
+    @property int forceStopReason() const
+    {
+        enforce(state, "Optimizer has no native handle");
+        return c.nlopt_get_force_stop(cast(c.nlopt_opt) state.handle);
     }
 
     /** Optimize the registered objective in place.
