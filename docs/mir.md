@@ -1,6 +1,6 @@
 # Using Mir with nloptd
 
-For background on how nloptd passes points and derivatives to D functions, see [Objective and constraint callbacks in NLopt and D](callbacks.md).
+For background on how nloptd passes points and derivatives to D functions, see [Objective and constraint callbacks](optimizer.md#objective-and-constraint-callbacks).
 
 ## From an ndslice to the solver
 

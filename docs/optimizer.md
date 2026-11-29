@@ -1,8 +1,19 @@
 # Configuring an optimizer
 
-## Callbacks and ownership
+## Objective and constraint callbacks
 
-An objective callback receives the current coordinates and a writable gradient. Both slices are valid for that call. Return the objective value each time, and fill the gradient whenever it is nonempty. The optimizer retains the delegate and its captured context between solves.
+Pass a D function or delegate to `setMinObjective` or `setMaxObjective`. The wrapper registers a C function pointer with NLopt. During a solve, whenever NLopt needs to evaluate the objective, it calls that function, which in turn invokes your D code. The NLopt manual describes the underlying C interface. [Objective functions](https://nlopt.readthedocs.io/en/latest/NLopt_Reference/#objective-function) · [Nonlinear constraints](https://nlopt.readthedocs.io/en/latest/NLopt_Reference/#nonlinear-constraints)
+
+NLopt stores a point as an array of `n` consecutive doubles, where `n` is the optimizer dimension. The writable slice you pass to `optimizeInPlace` holds the initial guess on entry and the final point on return. During each evaluation, your objective receives two built-in D slices over NLopt's storage:
+
+- `x` is a `const(double)[]` of length `n` containing the current trial point. It is read-only for the evaluation. Return the objective value at this point.
+- `gradient` is a writable `double[]`. When NLopt requests derivatives, it has length `n`. Write the partial derivative with respect to `x[j]` into `gradient[j]`. When NLopt passes a null gradient pointer, the D slice is empty and only the value is needed.
+
+A scalar constraint takes the same arguments and returns its residual. When NLopt requests derivatives, fill `gradient` with the partial derivatives of that residual. For an inequality the residual must be nonpositive at a feasible point, and for an equality it must be zero, subject to the configured feasibility tolerance. A vector-valued constraint writes its residuals into an output slice and, when requested, writes one row of derivatives per residual. [Scalar constraint example](#scalar-nonlinear-constraints) · [Vector constraint example and Jacobian layout](#vector-valued-nonlinear-constraints)
+
+## Ownership and lifetime
+
+The optimizer retains each registered delegate and its captured context across solves. The slices passed to an objective or constraint borrow NLopt's storage only for that evaluation. Copy any values you need to keep after the function returns.
 
 If a callback throws, the optimizer stops and rethrows the original D throwable to the caller. To stop deliberately and receive a partial result, call `forceStop()` from the callback and check `result.termination` after the solve.
 

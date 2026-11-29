@@ -33,7 +33,7 @@ Initially, both optimizers invoke the same D delegates, so changes to a captured
 
 Choose an algorithm that supports the derivatives and constraints of your problem. The upstream algorithm guide lists those capabilities for each solver. [NLopt algorithms](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/)
 
-`Optimizer` is a move-only struct. It releases its native handle at scope exit. Pass it by `ref` to helpers that configure it. You can reuse an optimizer between runs, including replacing the objective or changing constraints. Confine an active optimizer and its callbacks to one thread. [Ownership and callback lifetime](optimizer.md#callbacks-and-ownership)
+`Optimizer` is a move-only struct. It releases its native handle at scope exit. Pass it by `ref` to helpers that configure it. You can reuse an optimizer between runs, including replacing the objective or changing constraints. Confine an active optimizer and its callbacks to one thread. [Ownership and callback lifetime](optimizer.md#ownership-and-lifetime)
 
 ## Objective function
 
@@ -49,7 +49,7 @@ Each time NLopt evaluates the objective, `x` contains the current trial point. R
 
 When NLopt requests derivatives, `gradient` has the same length as `x`. Write the partial derivative with respect to `x[j]` into `gradient[j]`. A derivative-free algorithm supplies an empty gradient. Even a gradient-based algorithm can request the value alone, so check `gradient.length` on each call.
 
-The slices borrow NLopt's storage for this invocation. Assign to elements or to `gradient[]` to write through the slice. Reassigning the local variable `gradient` only changes which storage it refers to. Copy any values you need after the callback returns. [Callback conventions](callbacks.md) · [Maximization example](optimizer.md#maximization)
+The slices borrow NLopt's storage for this invocation. Assign to elements or to `gradient[]` to write through the slice. Reassigning the local variable `gradient` only changes which storage it refers to. Copy any values you need after the callback returns. [Objective and constraint callbacks](optimizer.md#objective-and-constraint-callbacks) · [Maximization example](optimizer.md#maximization)
 
 ## Bound constraints
 
