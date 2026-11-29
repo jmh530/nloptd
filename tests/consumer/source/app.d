@@ -455,16 +455,39 @@ void main()
 
     opt = Optimizer(Algorithm.lnNelderMead, 1);
     x[0] = 2.5;
+    assert(opt.forceStopReason == 0);
     opt.setMinObjective((x, grad) { opt.forceStop(); return 0.0; });
     assert(opt.optimizeInPlace(x[]).termination == Termination.forcedStop);
+    assert(opt.forceStopReason == 1);
+    foreach (reason; [42, -7])
+    {
+        opt.setMinObjective((x, grad) {
+            assert(opt.forceStopReason == 0);
+            assertThrown(opt.forceStop(0));
+            opt.forceStop(reason);
+            assert(opt.forceStopReason == reason);
+            return 0.0;
+        });
+        assert(opt.optimizeInPlace(x[]).termination == Termination.forcedStop);
+        assert(opt.forceStopReason == reason);
+    }
     opt.setMinObjective(&sphere);
     opt.setMaxEvaluations(1);
     assert(opt.optimizeInPlace(x[]).termination == Termination.maxEvaluationsReached);
+    assert(opt.forceStopReason == 0);
     opt.setMaxEvaluations(200);
     opt.setXTolRel(1e-9);
     result = opt.optimizeInPlace(x[]);
     assert(result.evaluations > 1 && abs(x[0]) < 1e-6);
     assertThrown(opt.forceStop());
+
+    opt.setLowerBounds(1);
+    opt.setUpperBounds(1);
+    x[0] = 1;
+    opt.setMinObjective((x, grad) { opt.forceStop(42); return x[0]; });
+    // NLopt versions may differ in the termination code when all coordinates are fixed.
+    opt.optimizeInPlace(x[]);
+    assert(opt.forceStopReason == 42);
 }
 
 private void testDualSolverReplacement()

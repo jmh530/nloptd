@@ -417,6 +417,42 @@ struct Optimizer
         this(cast(c.nlopt_algorithm) algorithm, dimension);
     }
 
+    static if (__traits(hasMember, c, "nlopt_algorithm_from_string"))
+    {
+        /** Create an optimizer using NLopt's algorithm lookup.
+            Params:
+                name = Case-sensitive native algorithm name, such as "LN_NELDERMEAD".
+                dimension = Positive number of coordinates.
+            Throws: Exception for an unknown name, embedded NUL, invalid dimension
+                or failed native creation.
+        */
+        this(string name, uint dimension)
+        {
+            import std.algorithm.searching : canFind;
+            import std.string : toStringz;
+            enforce(!name.canFind('\0'), "Algorithm name contains a NUL byte");
+            auto algorithm = c.nlopt_algorithm_from_string(name.toStringz);
+            enforce(cast(int) algorithm >= 0, "Unknown NLopt algorithm: " ~ name);
+            this(algorithm, dimension);
+        }
+
+        ///
+        unittest
+        {
+            auto opt = Optimizer("LN_NELDERMEAD", 2);
+            assert(opt.algorithm == c.NLOPT_LN_NELDERMEAD && opt.dimension == 2);
+        }
+
+        unittest
+        {
+            import std.exception : assertThrown;
+            assertThrown(Optimizer("", 1));
+            assertThrown(Optimizer("ln_neldermead", 1));
+            assertThrown(Optimizer("LN_NELDERMEAD\0suffix", 1));
+            assertThrown(Optimizer("LN_NELDERMEAD", 0));
+        }
+    }
+
     /** Create an optimizer from an algorithm identifier in nloptd.raw.
         Params:
             algorithm = Upstream algorithm identifier.
@@ -909,6 +945,51 @@ struct Optimizer
         auto s = idle();
         enforce(steps.length == s.dimension, "Dimension mismatch");
         s.check(c.nlopt_set_initial_step(s.handle, steps.ptr));
+    }
+
+    /** Compute and store NLopt's default initial steps for a specific point.
+        These steps replace any previously configured steps and stay in effect
+        for later solves until replaced or cleared with $(D resetInitialStep).
+        Params:
+            point = Starting coordinates, one per dimension. NLopt uses the
+                current bounds to compute the steps during this call.
+        Throws: Exception for a dimension mismatch, inactive owner, active solve
+            or native failure.
+    */
+    void setDefaultInitialStep(scope const(double)[] point)
+    {
+        auto s = idle();
+        enforce(point.length == s.dimension, "Dimension mismatch");
+        s.check(c.nlopt_set_default_initial_step(s.handle, point.ptr));
+    }
+
+    ///
+    unittest
+    {
+        auto opt = Optimizer(Algorithm.lnNelderMead, 2);
+        opt.setLowerBounds(0);
+        opt.setUpperBounds(100);
+        double[2] point = [1, 2], expected, steps;
+        opt.getInitialStep(point[], expected[]);
+        opt.setInitialStep(0.125);
+        opt.setDefaultInitialStep(point[]);
+        point[] = [20, 30];
+        opt.getInitialStep(point[], steps[]);
+        assert(steps == expected);
+        opt.resetInitialStep();
+        opt.getInitialStep(point[], steps[]);
+        assert(steps != expected);
+    }
+
+    unittest
+    {
+        import std.exception : assertThrown;
+        auto opt = Optimizer(Algorithm.lnNelderMead, 2);
+        opt.setInitialStep(0.25);
+        assertThrown(opt.setDefaultInitialStep([1.0]));
+        double[2] steps;
+        opt.getInitialStep([1.0, 2.0], steps[]);
+        assert(steps == [0.25, 0.25]);
     }
 
     /** Restore automatic initial steps based on the starting point and bounds.
@@ -1656,13 +1737,37 @@ struct Optimizer
         assert(opt.optimizeInPlace(point[]).termination == Termination.forcedStop);
     }
 
-    /** Request termination from a callback on this optimizer's thread.
+    /** Request termination with the default reason of one from a callback on this optimizer's thread.
         Throws: Exception outside an active solve or on native failure.
     */
     void forceStop()
     {
+        forceStop(1);
+    }
+
+    /** Request termination with an application-defined reason from a callback.
+        Params:
+            reason = Nonzero integer identifying the request. Read it with
+                $(D forceStopReason) before starting the next solve.
+        Throws: Exception for a zero reason, outside an active solve or on native failure.
+    */
+    void forceStop(int reason)
+    {
         enforce(state && state.running, "No active optimization");
-        state.check(c.nlopt_force_stop(state.handle));
+        enforce(reason != 0, "A forced-stop reason must be nonzero");
+        state.check(c.nlopt_set_force_stop(state.handle, reason));
+    }
+
+    /** Read the native stop flag on the optimizer's thread.
+        Returns: Zero before a stop request, or the integer most recently set on
+            the native optimizer. NLopt clears the flag at the start of each solve.
+            A callback exception also requests a stop and propagates to the caller.
+        Throws: Exception for an inactive optimizer.
+    */
+    @property int forceStopReason() const
+    {
+        enforce(state, "Optimizer has no native handle");
+        return c.nlopt_get_force_stop(cast(c.nlopt_opt) state.handle);
     }
 
     /** Optimize the registered objective in place.

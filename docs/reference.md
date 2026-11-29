@@ -23,6 +23,8 @@ assert(cobyla.dimension == 2);
 assert(cobyla.algorithm == c.NLOPT_LN_COBYLA);
 ```
 
+To select an algorithm from a configuration file, pass its case-sensitive native name, for example `Optimizer("LN_NELDERMEAD", 2)`. This overload is available when the installed header supplies `nlopt_algorithm_from_string`. An unrecognized name throws an exception.
+
 Read `opt.dimension` for the number of variables, `opt.algorithm` for the native identifier, and `opt.algorithmName` for NLopt's human-readable description. All three properties are available on a const optimizer.
 
 Choose an algorithm that supports the derivatives and constraints of your problem. The upstream algorithm guide lists those capabilities for each solver. [NLopt algorithms](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/)
@@ -120,7 +122,11 @@ In NLopt 2.11.0, algorithms such as Nelder–Mead remove variables whose lower a
 
 ### Forced termination
 
-An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. The solve returns with `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
+An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. NLopt usually reports `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
+
+Use `opt.forceStop(reason)` to distinguish application-defined stop requests. After the solve, read `opt.forceStopReason` on the same optimizer. A reason can be any nonzero integer. The no-argument call uses one, and NLopt resets the flag to zero when the next solve starts.
+
+`forceStopReason` records the request, while `result.termination` reports how NLopt finished. For example, when every coordinate is fixed by equal bounds, Nelder–Mead in NLopt 2.11.0 can report `Termination.success` even though the objective requested a stop and the reason is available. [NLopt issue #672](https://github.com/stevengj/nlopt/issues/672)
 
 ## Named algorithm parameters
 
@@ -209,6 +215,8 @@ parent.setLocalOptimizer(local);
 Set the objective, bounds, and constraints on the parent. NLopt copies the subsidiary settings at registration, so the original local optimizer can leave scope or be reconfigured. Call the setter again to replace the installed configuration. All AUGLAG variants used through the D wrapper require an explicit local solver. [Subsidiary optimizer details](optimizer.md#subsidiary-optimizers)
 
 ## Initial step size
+
+Use `opt.setDefaultInitialStep(point)` to compute NLopt's suggested steps for a particular starting point and the current bounds. Later solves reuse those steps even if their starting points change.
 
 Derivative-free local algorithms such as Nelder–Mead use initial steps to explore around the starting point. With variables on different scales, use `opt.setInitialStep([0.1, 20.0])` for a two-variable problem. A scalar applies the same step to each variable. Each step is signed and must be nonzero. NLopt copies the values. Call `opt.resetInitialStep()` to resume automatic selection from the starting point and bounds. [Initial step example](optimizer.md#initial-steps-for-derivative-free-optimization)
 
