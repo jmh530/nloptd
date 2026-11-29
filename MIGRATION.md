@@ -77,7 +77,7 @@ Use `result.termination` to distinguish convergence, a limit, roundoff, and a fo
 
 ## Ownership and lower-level features
 
-`Optimizer` is move-only and releases its native handle at destruction. Pass it by `ref` to helpers that configure it. Use `std.algorithm.mutation.move` to transfer ownership. If you previously used `Opt.copy()` to create two independently configurable solvers, construct two optimizers and apply the shared configuration to each.
+`Optimizer` is move-only and releases its native handle at destruction. Pass it by `ref` to helpers that configure it. Use `std.algorithm.mutation.move` to transfer ownership. On the development branch, use `opt.clone()` in place of `Opt.copy()` to create an independently configurable solver. With nloptd 0.4.0, construct two optimizers and apply the shared configuration to each.
 
 If your code used a getter to read back a setting, keep that value alongside the optimizer. For example, save the evaluation limit you pass to `opt.setMaxEvaluations(limit)` and use `limit` when reporting the configuration.
 

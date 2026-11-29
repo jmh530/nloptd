@@ -27,6 +27,8 @@ To select an algorithm from a configuration file, pass its case-sensitive native
 
 Read `opt.dimension` for the number of variables, `opt.algorithm` for the native identifier, and `opt.algorithmName` for NLopt's human-readable description. All three properties are available on a const optimizer.
 
+Use `auto copy = opt.clone();` between solves to start from the same configuration. The clone owns its native optimizer and callback registrations. You can change its bounds, replace its objective, or remove constraints independently, and either optimizer can be destroyed first. Both registrations invoke the same D delegate, so changes to a captured variable remain visible to both. If a delegate explicitly calls `opt.forceStop()`, it still targets `opt`. Register a callback that targets `copy` to stop a cloned solve that way. A thrown callback exception propagates through whichever optimizer is running it.
+
 Choose an algorithm that supports the derivatives and constraints of your problem. The upstream algorithm guide lists those capabilities for each solver. [NLopt algorithms](https://nlopt.readthedocs.io/en/latest/NLopt_Algorithms/)
 
 `Optimizer` is a move-only struct. It releases its native handle at scope exit. Pass it by `ref` to helpers that configure it. You can reuse an optimizer between runs, including replacing the objective or changing constraints. Confine an active optimizer and its callbacks to one thread. [Ownership and callback lifetime](optimizer.md#callbacks-and-ownership)
@@ -149,7 +151,7 @@ MMA and CCSAQ read `inner_maxeval`, `dual_maxeval`, and `verbosity` as integers.
 
 If NLopt reports an out-of-memory error while storing a parameter, create a new optimizer before continuing. NLopt can leave its parameter table incomplete on this path. The wrapper makes the affected optimizer inert and leaves its native allocation for the operating system to reclaim at process exit.
 
-Copying an optimizer with named parameters is a separate case. In NLopt 2.11.0, allocation failure while copying the parameter table can terminate the process inside NLopt, before the D wrapper receives an error. This can happen when registering a [subsidiary optimizer](optimizer.md#subsidiary-optimizers).
+Both `clone()` and [subsidiary optimizer registration](optimizer.md#subsidiary-optimizers) use native optimizer copying. In NLopt 2.11.0, allocation failures inside `nlopt_copy`, including while copying the parameter table, can terminate the process before the D wrapper receives an error. Upstream has merged fixes for these failure paths. [NLopt #668](https://github.com/stevengj/nlopt/pull/668) · [NLopt #670](https://github.com/stevengj/nlopt/pull/670)
 
 ## Performing the optimization
 
