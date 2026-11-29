@@ -122,9 +122,11 @@ In NLopt 2.11.0, algorithms such as Nelder–Mead remove variables whose lower a
 
 ### Forced termination
 
-An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. The solve returns with `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
+An objective or constraint callback can call `opt.forceStop()` on the active optimizer's thread. Finish the callback normally. NLopt usually reports `Termination.forcedStop`, and the point may represent partial progress. Calling `forceStop` outside an active solve throws an exception. To report a failure originating inside the callback, you can also throw a D exception. [Exceptions](#exceptions)
 
 Use `opt.forceStop(reason)` to distinguish application-defined stop requests. After the solve, read `opt.forceStopReason` on the same optimizer. A reason can be any nonzero integer. The no-argument call uses one, and NLopt resets the flag to zero when the next solve starts.
+
+`forceStopReason` records the request, while `result.termination` reports how NLopt finished. For example, when every coordinate is fixed by equal bounds, Nelder–Mead in NLopt 2.11.0 can report `Termination.success` even though the objective requested a stop and the reason is available. [NLopt issue #672](https://github.com/stevengj/nlopt/issues/672)
 
 ## Named algorithm parameters
 
@@ -214,7 +216,7 @@ Set the objective, bounds, and constraints on the parent. NLopt copies the subsi
 
 ## Initial step size
 
-Use `opt.setDefaultInitialStep(point)` to compute NLopt's suggested steps for a particular starting point and the current bounds. Later solves reuse those steps even if their starting points change. Call `opt.resetInitialStep()` to let each solve select its own steps again.
+Use `opt.setDefaultInitialStep(point)` to compute NLopt's suggested steps for a particular starting point and the current bounds. Later solves reuse those steps even if their starting points change.
 
 Derivative-free local algorithms such as Nelder–Mead use initial steps to explore around the starting point. With variables on different scales, use `opt.setInitialStep([0.1, 20.0])` for a two-variable problem. A scalar applies the same step to each variable. Each step is signed and must be nonzero. NLopt copies the values. Call `opt.resetInitialStep()` to resume automatic selection from the starting point and bounds. [Initial step example](optimizer.md#initial-steps-for-derivative-free-optimization)
 

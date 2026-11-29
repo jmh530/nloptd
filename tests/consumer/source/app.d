@@ -480,6 +480,14 @@ void main()
     result = opt.optimizeInPlace(x[]);
     assert(result.evaluations > 1 && abs(x[0]) < 1e-6);
     assertThrown(opt.forceStop());
+
+    opt.setLowerBounds(1);
+    opt.setUpperBounds(1);
+    x[0] = 1;
+    opt.setMinObjective((x, grad) { opt.forceStop(42); return x[0]; });
+    // NLopt versions may differ in the termination code when all coordinates are fixed.
+    opt.optimizeInPlace(x[]);
+    assert(opt.forceStopReason == 42);
 }
 
 private void testDualSolverReplacement()
