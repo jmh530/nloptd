@@ -203,6 +203,8 @@ Wrapper validation throws a D `Exception`, for example if the point has the wron
 
 If a callback throws, nloptd catches the throwable at the C boundary, stops NLopt, and rethrows the original object to the caller of `optimizeInPlace`. Code that relies on a completed solve should consume the result only after the call returns normally.
 
+When solving from several starting points, check both `NloptException.code` and the original point before skipping a run. `NLOPT_INVALID_ARGS` can also indicate a configuration error. The [batch example](../example/batch/source/app.d) shows how to skip an out-of-bounds start and rethrow other failures. Run it from the repository root with `dub run --root=example/batch`.
+
 ## Subsidiary optimizers
 
 For algorithms that use a local solver, configure a second optimizer of the same dimension. Set its local algorithm and stopping criteria, then install it on the parent:

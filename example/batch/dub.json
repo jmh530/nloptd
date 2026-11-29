@@ -1,0 +1,6 @@
+{
+    "name": "nloptd-batch-example",
+    "targetType": "executable",
+    "targetPath": ".dub",
+    "dependencies": {"nloptd": {"path": "../.."}}
+}

@@ -45,6 +45,7 @@ jobs:
           dub test --skip-registry=all --compiler="$DC"
           dub run --root=tests/consumer --skip-registry=all --compiler="$DC"
           dub run --root=example --skip-registry=all --compiler="$DC"
+          dub run --root=example/batch --skip-registry=all --compiler="$DC"
 
   mir:
     runs-on: ubuntu-24.04
