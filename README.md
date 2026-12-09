@@ -110,6 +110,6 @@ For your own DUB project, run the same preprocessing commands, then use `dub bui
 
 ## License
 
-The modernized D wrapper is distributed under the [MIT License](LICENSE). The [v0.2.1 release](https://github.com/jmh530/nloptd/tree/v0.2.1) was distributed under LGPL-2.1-or-later.
+The modernized D wrapper is distributed under the [MIT License](LICENSE). Contributors license their original contributions to the D wrapper under the MIT License to the extent they hold copyright in them. The [v0.2.1 release](https://github.com/jmh530/nloptd/tree/v0.2.1) was distributed under LGPL-2.1-or-later.
 
 The separately installed native NLopt library has its own license terms. Upstream NLopt 2.11.0 documents LGPL-2.1-or-later for its default build and MIT for builds that omit the Luksan solvers. [NLopt licensing](https://github.com/stevengj/nlopt/blob/v2.11.0/COPYING)
